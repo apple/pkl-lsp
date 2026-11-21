@@ -479,7 +479,8 @@ val VirtualFile.lspUri
       is ExternalReaderFile -> {
         // Different projects may have different readers for the same scheme, so the declaring
         // project is part of the file's identity.
-        val base = "pkl-lsp://$pklAuthority/${URLEncoder.encode(uri.toString(), Charsets.UTF_8)}"
+        val base =
+          "pkl-lsp://$pklAuthority/${URLEncoder.encode(uri.toString(), Charsets.UTF_8)}.pkl"
         val projectFileUri = pklProject?.metadata?.projectFileUri
         if (projectFileUri == null) URI(base)
         else

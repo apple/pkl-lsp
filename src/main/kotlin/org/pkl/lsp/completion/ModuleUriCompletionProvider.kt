@@ -22,7 +22,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import kotlin.io.path.*
-import kotlin.math.min
 import org.eclipse.lsp4j.*
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 import org.pkl.lsp.*
@@ -72,7 +71,7 @@ class ModuleUriCompletionProvider(project: Project, private val packageUriOnly: 
     val isGlobImport = (import as? PklImportBase)?.isGlob ?: false
     val targetUri =
       node.escapedText()?.let { text ->
-        text.substring(0, min(params.position.character - node.span.beginCol, text.length))
+        text.substring(0, (params.position.character - node.span.beginCol).coerceIn(0, text.length))
       } ?: return
     val pklModule = node.enclosingModule!!
     val project = node.project
