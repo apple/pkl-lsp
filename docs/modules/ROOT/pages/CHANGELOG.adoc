@@ -1,5 +1,17 @@
 = Changelog
 
+[[release-0.10.0]]
+== 0.10.0 (2026-12-10)
+
+=== Additions
+
+* Add support for resolving modules provided by external readers (https://github.com/apple/pkl-lsp/pull/279[#279]).
+
+=== Fixes
+
+* Fix reference access when following subscript through typealias (https://github.com/apple/pkl-lsp/pull/278[#278]).
+* Fix handling of doc comments separated by blank lines (https://github.com/apple/pkl-lsp/pull/280[#280]).
+
 [[release-0.9.0]]
 == 0.9.0 (2026-11-06)
 
