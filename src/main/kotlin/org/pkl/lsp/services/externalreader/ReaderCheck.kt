@@ -15,6 +15,8 @@
  */
 package org.pkl.lsp.services.externalreader
 
+import org.pkl.lsp.ErrorMessages
+
 /** The result of checking whether a declared external reader works. */
 sealed class ReaderCheck {
   /** A user-facing description of what's wrong, or `null` if nothing is. */
@@ -28,12 +30,19 @@ sealed class ReaderCheck {
   /** The reader works, but doesn't handle the scheme (it answered without a spec). */
   object UnsupportedScheme : ReaderCheck() {
     override fun problem(scheme: String): String =
-      "This reader does not support the scheme \"$scheme\""
+      ErrorMessages.create("externalReaderUnsupportedScheme", scheme)
+  }
+
+  /** The declared executable is empty or blank, so there's nothing to start. */
+  object EmptyExecutable : ReaderCheck() {
+    override fun problem(scheme: String): String =
+      ErrorMessages.create("externalReaderEmptyExecutable")
   }
 
   /** The executable couldn't be started (e.g. it doesn't exist, or isn't executable). */
   class CannotStart(val message: String) : ReaderCheck() {
-    override fun problem(scheme: String): String = "The executable can't be started: $message"
+    override fun problem(scheme: String): String =
+      ErrorMessages.create("externalReaderCannotStart", message)
   }
 
   /**
@@ -42,6 +51,6 @@ sealed class ReaderCheck {
    */
   class NotAReader(val message: String) : ReaderCheck() {
     override fun problem(scheme: String): String =
-      "The executable isn't an external reader: $message"
+      ErrorMessages.create("externalReaderNotAReader", message)
   }
 }

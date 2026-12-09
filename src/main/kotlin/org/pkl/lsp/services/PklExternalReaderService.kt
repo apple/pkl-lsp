@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.MessageParams
 import org.eclipse.lsp4j.MessageType
 import org.pkl.lsp.Component
+import org.pkl.lsp.ErrorMessages
 import org.pkl.lsp.Project
 import org.pkl.lsp.VirtualFile
 import org.pkl.lsp.messages.ActionableNotification
@@ -120,6 +121,7 @@ class PklExternalReaderService(project: Project) : Component(project) {
    *
    * Starts a process of its own (and stops it again), so that this isn't affected by [invalidate].
    * Blocks for up to [CHECK_TIMEOUT_SECONDS] on the process; don't call this where time matters.
+   * Interrupting the thread stops the process, and throws [InterruptedException].
    */
   fun checkProjectReader(scheme: String, kind: ReaderKind, context: PklProject): ReaderCheck? {
     val reader = projectReader(scheme, context, kind) ?: return null
@@ -127,6 +129,8 @@ class PklExternalReaderService(project: Project) : Component(project) {
   }
 
   private fun checkReader(reader: ExternalReader, scheme: String, kind: ReaderKind): ReaderCheck {
+    // Don't try to start a process without an executable.
+    if (reader.executable().isBlank()) return ReaderCheck.EmptyExecutable
     val process = ExternalReaderProcess.of(reader)
     process.use { process ->
       // The reader talks to a child process, so give up on it if it never answers.
@@ -142,9 +146,15 @@ class PklExternalReaderService(project: Project) : Component(project) {
         else ReaderCheck.UnsupportedScheme
       } catch (_: TimeoutException) {
         answer.cancel(true)
-        ReaderCheck.NotAReader("it didn't answer within $CHECK_TIMEOUT_SECONDS seconds")
+        ReaderCheck.NotAReader(
+          ErrorMessages.create("externalReaderDidNotAnswer", CHECK_TIMEOUT_SECONDS.toString())
+        )
       } catch (e: ExecutionException) {
         classifyFailure(e.cause ?: e)
+      } catch (e: InterruptedException) {
+        // The check was cancelled; [use] stops the process.
+        answer.cancel(true)
+        throw e
       }
     }
   }

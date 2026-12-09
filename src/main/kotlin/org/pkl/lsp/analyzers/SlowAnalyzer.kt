@@ -47,29 +47,48 @@ abstract class SlowAnalyzer(project: Project) : Component(project) {
 
   private val lock = Any()
 
+  /** A requested analysis of a file. */
+  private class Request {
+    /** The thread that's running [doAnalyze] for this request, if it's doing so right now. */
+    @Volatile var thread: Thread? = null
+
+    fun interrupt() {
+      thread?.interrupt()
+    }
+  }
+
   /** The latest requested analysis per file. Its identity tells whether an analysis is current. */
-  private val requests: MutableMap<URI, Any> = ConcurrentHashMap()
+  private val requests: MutableMap<URI, Request> = ConcurrentHashMap()
 
   private val results: MutableMap<URI, List<PklDiagnostic>> = ConcurrentHashMap()
 
   /** Whether this analyzer has anything to say about [file]. */
   protected open fun appliesTo(file: VirtualFile): Boolean = true
 
-  /** Collect diagnostics of [module], pushing them into [diagnosticsHolder]. May block. */
+  /**
+   * Collect diagnostics of [module], pushing them into [diagnosticsHolder]. May block.
+   *
+   * Cancelling the analysis interrupts the thread that runs this. Implementations must stop when
+   * that happens (blocking calls throw [InterruptedException]), and release what they started, such
+   * as child processes.
+   */
   protected abstract fun doAnalyze(module: PklModule, diagnosticsHolder: DiagnosticsHolder)
 
   /** The diagnostics found for [uri] so far. */
   fun getDiagnostics(uri: URI): List<PklDiagnostic> = results[uri].orEmpty()
 
-  /** Cancels analyses of [uri] that haven't completed yet. Keeps the diagnostics found so far. */
+  /**
+   * Cancels analyses of [uri] that haven't completed yet, interrupting one that's running. Keeps
+   * the diagnostics found so far.
+   */
   fun cancel(uri: URI) {
-    synchronized(lock) { requests.remove(uri) }
+    synchronized(lock) { requests.remove(uri)?.interrupt() }
   }
 
   /** Drops the diagnostics of [uri], and cancels analyses of it that haven't completed yet. */
   fun clear(uri: URI) {
     synchronized(lock) {
-      requests.remove(uri)
+      requests.remove(uri)?.interrupt()
       results.remove(uri)
     }
   }
@@ -77,15 +96,16 @@ abstract class SlowAnalyzer(project: Project) : Component(project) {
   /**
    * Analyzes [uri] in the background, and calls [onResult] when new diagnostics were found.
    *
-   * [onResult] is called on the analyzer's thread, and not if the analysis got superseded or
-   * cleared.
+   * Cancels earlier analyses of [uri].
    */
   fun analyze(uri: URI, onResult: () -> Unit) {
     val file = project.virtualFileManager.get(uri) ?: return
     if (!appliesTo(file)) return
-    // Register before scheduling, so a `clear` that happens while this is still queued is seen.
-    val request = Any()
-    synchronized(lock) { requests[uri] = request }
+    val request = Request()
+    synchronized(lock) {
+      requests[uri]?.interrupt()
+      requests.put(uri, request)
+    }
     try {
       file.getModule().thenAcceptAsync({ module -> run(uri, module, request, onResult) }, executor)
     } catch (_: RejectedExecutionException) {
@@ -93,8 +113,11 @@ abstract class SlowAnalyzer(project: Project) : Component(project) {
     }
   }
 
-  private fun run(uri: URI, module: PklModule?, request: Any, onResult: () -> Unit) {
-    if (requests[uri] !== request) return
+  private fun run(uri: URI, module: PklModule?, request: Request, onResult: () -> Unit) {
+    synchronized(lock) {
+      if (requests[uri] !== request) return
+      request.thread = Thread.currentThread()
+    }
     try {
       val holder = DiagnosticsHolder()
       if (module != null) doAnalyze(module, holder)
@@ -104,7 +127,14 @@ abstract class SlowAnalyzer(project: Project) : Component(project) {
       }
       onResult()
     } catch (e: Exception) {
-      logger.warn("Failed to analyze $uri: ${e.stackTraceToString()}")
+      // cancelled analyses are expected to end with an exception; that isn't worth a warning
+      if (requests[uri] === request) {
+        logger.warn("Failed to analyze $uri: ${e.stackTraceToString()}")
+      }
+    } finally {
+      synchronized(lock) { request.thread = null }
+      // an interrupt that arrived too late to matter must not leak into the next analysis
+      Thread.interrupted()
     }
   }
 

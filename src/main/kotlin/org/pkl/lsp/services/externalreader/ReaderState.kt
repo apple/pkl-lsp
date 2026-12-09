@@ -19,6 +19,7 @@ import java.io.IOException
 import java.net.URI
 import java.util.Collections.newSetFromMap
 import java.util.concurrent.ConcurrentHashMap
+import org.pkl.lsp.ErrorMessages
 import org.pkl.lsp.ExternalReaderFile
 import org.pkl.lsp.Project
 import org.pkl.lsp.VirtualFile
@@ -60,6 +61,9 @@ class ReaderState(
   private val process: ExternalReaderProcess
     get() {
       if (closed) throw IOException("The external reader for $scheme was invalidated")
+      if (reader.executable().isBlank()) {
+        throw IOException(ErrorMessages.create("externalReaderEmptyExecutable"))
+      }
       return processes.computeIfAbsent(reader) { ExternalReaderProcess.of(it) }
     }
 
