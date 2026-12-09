@@ -46,6 +46,13 @@ class DiagnosticsManager(project: Project) : Component(project) {
       DocCommentAnalyzer(project),
     )
 
+  /**
+   * Analyzers that block, and so run in the background. Their diagnostics are merged into what
+   * [doPublishDiagnostics] publishes (`publishDiagnostics` replaces everything that's published for
+   * a file), as they become available.
+   */
+  private val slowAnalyzers: List<SlowAnalyzer> = listOf(ExternalReaderDeclarationAnalyzer(project))
+
   private val openFiles: MutableMap<URI, Boolean> = ConcurrentHashMap()
   private val downloadPackageTracker = SimpleModificationTracker()
 
@@ -64,24 +71,57 @@ class DiagnosticsManager(project: Project) : Component(project) {
       is TextDocumentEvent.Opened -> {
         doPublishDiagnostics(event.file)
         openFiles[event.file] = true
+        analyzeSlow(event.file)
       }
       is TextDocumentEvent.Changed -> {
+        clearSlowDiagnostics(event.file)
         for (file in openFiles.keys) {
           doPublishDiagnostics(file)
         }
       }
       is TextDocumentEvent.Closed -> {
         openFiles.remove(event.file)
+        // cancel any in-flight analyses s.t. we don't publish diagnostics to the client for a file
+        // that's not opened.
+        for (analyzer in slowAnalyzers) {
+          analyzer.cancel(event.file)
+        }
       }
       else -> null /* no-op */
     }
   }
 
   private fun handleProjectEvent(event: ProjectEvent) {
-    if (event is ProjectEvent.ProjectsSynced) return
-    for (file in openFiles.keys) {
-      doPublishDiagnostics(file)
+    when (event) {
+      is ProjectEvent.ProjectsSynced -> {
+        for (file in openFiles.keys) {
+          analyzeSlow(file)
+        }
+      }
+      // Imports that go through external readers may resolve differently now. (The readers
+      // declared by `PklProject` files are checked when projects are synced.)
+      is ProjectEvent.ExternalReadersChanged -> {
+        for (file in openFiles.keys) {
+          doPublishDiagnostics(file)
+        }
+      }
     }
+  }
+
+  fun getSlowDiagnostics(uri: URI): List<PklDiagnostic> = slowAnalyzers.flatMap {
+    it.getDiagnostics(uri)
+  }
+
+  private fun clearSlowDiagnostics(uri: URI) {
+    for (analyzer in slowAnalyzers) analyzer.clear(uri)
+  }
+
+  private fun analyzeSlow(uri: URI) {
+    for (analyzer in slowAnalyzers) analyzer.analyze(uri) { doPublishDiagnostics(uri) }
+  }
+
+  override fun dispose() {
+    for (analyzer in slowAnalyzers) analyzer.dispose()
   }
 
   private fun handlePackageEvent(event: PackageEvent) {
@@ -96,7 +136,7 @@ class DiagnosticsManager(project: Project) : Component(project) {
     val file = project.virtualFileManager.get(uri) ?: return
     file.getModule().thenApply { module ->
       if (module == null) return@thenApply
-      val diagnostics = getDiagnostics(module)
+      val diagnostics = getDiagnostics(module) + getSlowDiagnostics(uri)
       project.languageClient.publishDiagnostics(
         PublishDiagnosticsParams(uri.toString(), diagnostics.map { it.toMessage() })
       )
@@ -122,6 +162,9 @@ class DiagnosticsManager(project: Project) : Component(project) {
 
         // invalidate diagnostics if a package gets downloaded
         add(downloadPackageTracker)
+
+        // imports may resolve through external readers
+        add(project.externalReaderService.modificationTracker)
 
         // invalidate diagnostics when a project sync happens if this a local filesystem file
         if (file is FsFile) {

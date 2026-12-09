@@ -140,9 +140,12 @@ val URI.effectiveUri: URI?
     val origin = Origin.fromString(authority.uppercase()) ?: return null
     val path = this.path.drop(1)
     return when (origin) {
-      Origin.STDLIB -> URI("pkl:${path.replace(".pkl", "")}")
+      // path always ends with `.pkl`
+      Origin.STDLIB -> URI("pkl:${path.dropLast(4)}")
       Origin.HTTPS,
       Origin.JAR -> URI.create(path)
+      // path always end with `.pkl`
+      Origin.EXTERNAL_READER -> URI.create(path.dropLast(4))
       else -> null
     }
   }

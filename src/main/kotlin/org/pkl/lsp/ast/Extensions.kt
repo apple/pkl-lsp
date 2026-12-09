@@ -139,6 +139,16 @@ fun PklNode.lastTerminalOfType(type: TokenType): Terminal? {
   return lastChildMatching { it is Terminal && it.type == type } as Terminal?
 }
 
+fun PklNode.descendants(): Sequence<PklNode> = sequence {
+  for (child in children) {
+    yield(child)
+    yieldAll(child.descendants())
+  }
+}
+
+inline fun <reified T : PklNode> PklNode.descendantsOfType(): List<T> =
+  descendants().filterIsInstance<T>().toList()
+
 val PklNode.isInStdlib
   get(): Boolean = this.containingFile is StdlibFile
 
@@ -476,6 +486,18 @@ val VirtualFile.lspUri
     return when (this) {
       is StdlibFile -> URI("pkl-lsp://stdlib/${name}.pkl")
       is FsFile -> uri
+      is ExternalReaderFile -> {
+        // Different projects may have different readers for the same scheme, so the declaring
+        // project is part of the file's identity.
+        val base =
+          "pkl-lsp://$pklAuthority/${URLEncoder.encode(uri.toString(), Charsets.UTF_8)}.pkl"
+        val projectFileUri = pklProject?.metadata?.projectFileUri
+        if (projectFileUri == null) URI(base)
+        else
+          URI(
+            "$base?$PROJECT_QUERY_PARAM=${URLEncoder.encode(projectFileUri.toString(), Charsets.UTF_8)}"
+          )
+      }
       else -> {
         val uri = uri.toString()
         URI("pkl-lsp://${pklAuthority}/${URLEncoder.encode(uri, Charsets.UTF_8)}")
