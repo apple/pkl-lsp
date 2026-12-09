@@ -16,13 +16,15 @@
 package org.pkl.lsp.analyzers
 
 import org.eclipse.lsp4j.DiagnosticSeverity
-import org.pkl.lsp.Component
+import org.pkl.lsp.FsFile
 import org.pkl.lsp.Project
+import org.pkl.lsp.VirtualFile
 import org.pkl.lsp.ast.PklModule
 import org.pkl.lsp.ast.PklNode
 import org.pkl.lsp.ast.PklObjectEntry
 import org.pkl.lsp.ast.PklProperty
-import org.pkl.lsp.packages.dto.PklProject
+import org.pkl.lsp.ast.descendantsOfType
+import org.pkl.lsp.services.PklProjectManager
 import org.pkl.lsp.services.externalreader.ReaderKind
 
 /**
@@ -31,20 +33,18 @@ import org.pkl.lsp.services.externalreader.ReaderKind
  * something unintelligible), or it doesn't support the scheme it's declared for.
  *
  * Finding that out means starting the reader and asking it, which blocks on a child process. That's
- * why this isn't an [Analyzer]: it doesn't take part in `DiagnosticsManager.getDiagnostics`, and is
- * run by the diagnostics manager when projects get synced instead.
+ * why this is a [SlowAnalyzer], and not an [Analyzer].
+ *
+ * Only applies to synced `PklProject` files; only those know about the readers they declare.
  */
-class ExternalReaderDeclarationAnalyzer(project: Project) : Component(project) {
+class ExternalReaderDeclarationAnalyzer(project: Project) : SlowAnalyzer(project) {
   private class Declaration(val scheme: String, val kind: ReaderKind, val node: PklNode)
 
-  /**
-   * Checks every reader that [module] declares, using the settings in [context] (the synced
-   * `PklProject` that [module] is the source of).
-   *
-   * Blocks on reader processes; don't call this where time matters.
-   */
-  fun analyze(module: PklModule, context: PklProject): List<PklDiagnostic> {
-    val holder = DiagnosticsHolder()
+  override fun appliesTo(file: VirtualFile): Boolean =
+    file is FsFile && file.name == PklProjectManager.PKL_PROJECT_FILENAME
+
+  override fun doAnalyze(module: PklModule, diagnosticsHolder: DiagnosticsHolder) {
+    val context = module.containingFile.pklProject ?: return
     val service = project.externalReaderService
     for (declaration in findDeclaredReaders(module)) {
       // Checking whether the reader works is expensive, so skip it if the warning is suppressed
@@ -61,11 +61,10 @@ class ExternalReaderDeclarationAnalyzer(project: Project) : Component(project) {
         service
           .checkProjectReader(declaration.scheme, declaration.kind, context)
           ?.problem(declaration.scheme) ?: continue
-      holder.addWarning(declaration.node, problem) {
+      diagnosticsHolder.addWarning(declaration.node, problem) {
         problemGroup = PklProblemGroups.externalReaderError
       }
     }
-    return holder.diagnostics
   }
 
   /**
@@ -88,15 +87,5 @@ class ExternalReaderDeclarationAnalyzer(project: Project) : Component(project) {
       }
     }
     return result
-  }
-
-  private inline fun <reified T : PklNode> PklNode.descendantsOfType(): List<T> =
-    descendants().filterIsInstance<T>().toList()
-
-  private fun PklNode.descendants(): Sequence<PklNode> = sequence {
-    for (child in children) {
-      yield(child)
-      yieldAll(child.descendants())
-    }
   }
 }

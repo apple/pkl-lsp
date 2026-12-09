@@ -39,8 +39,7 @@ class CodeActionFeature(project: Project) : Component(project) {
             .filterIsInstance<JsonPrimitive>()
             .map { it.asString }
         val diagnosticsManager = project.diagnosticsManager
-        (diagnosticsManager.getDiagnostics(module) +
-            diagnosticsManager.getExternalReaderDiagnostics(uri))
+        (diagnosticsManager.getDiagnostics(module) + diagnosticsManager.getSlowDiagnostics(uri))
           .filter { ids.contains(it.id) }
           .flatMap { diagnostic ->
             diagnostic.actions.map { Either.forRight(it.toMessage(diagnostic)) }

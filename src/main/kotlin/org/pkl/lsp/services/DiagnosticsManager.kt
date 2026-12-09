@@ -46,20 +46,12 @@ class DiagnosticsManager(project: Project) : Component(project) {
       DocCommentAnalyzer(project),
     )
 
-  private val externalReaderAnalyzer = ExternalReaderDeclarationAnalyzer(project)
-
   /**
-   * Diagnostics for `PklProject` files that are slow to compute (they need to talk to external
-   * reader processes), so they're computed out-of-band: when a file is opened, and when projects
-   * are synced.
-   *
-   * `publishDiagnostics` replaces everything that's published for a file, so these are merged into
-   * what [doPublishDiagnostics] publishes.
+   * Analyzers that block, and so run in the background. Their diagnostics are merged into what
+   * [doPublishDiagnostics] publishes (`publishDiagnostics` replaces everything that's published for
+   * a file), as they become available.
    */
-  private val externalReaderDiagnostics: MutableMap<URI, List<PklDiagnostic>> = ConcurrentHashMap()
-
-  /** The latest external reader analysis per file; results of superseded analyses are dropped. */
-  private val externalReaderAnalyses: MutableMap<URI, CompletableFuture<*>> = ConcurrentHashMap()
+  private val slowAnalyzers: List<SlowAnalyzer> = listOf(ExternalReaderDeclarationAnalyzer(project))
 
   private val openFiles: MutableMap<URI, Boolean> = ConcurrentHashMap()
   private val downloadPackageTracker = SimpleModificationTracker()
@@ -79,19 +71,21 @@ class DiagnosticsManager(project: Project) : Component(project) {
       is TextDocumentEvent.Opened -> {
         doPublishDiagnostics(event.file)
         openFiles[event.file] = true
-        analyzeExternalReaders(event.file)
+        analyzeSlow(event.file)
       }
       is TextDocumentEvent.Changed -> {
-        // what was found about the readers is stale (positions may have moved); it's recomputed
-        // when the file is opened again, or projects are synced.
-        clearExternalReaderDiagnostics(event.file)
+        clearSlowDiagnostics(event.file)
         for (file in openFiles.keys) {
           doPublishDiagnostics(file)
         }
       }
       is TextDocumentEvent.Closed -> {
         openFiles.remove(event.file)
-        clearExternalReaderDiagnostics(event.file)
+        // cancel any in-flight analyses s.t. we don't publish diagnostics to the client for a file
+        // that's not opened.
+        for (analyzer in slowAnalyzers) {
+          analyzer.cancel(event.file)
+        }
       }
       else -> null /* no-op */
     }
@@ -101,7 +95,7 @@ class DiagnosticsManager(project: Project) : Component(project) {
     when (event) {
       is ProjectEvent.ProjectsSynced -> {
         for (file in openFiles.keys) {
-          analyzeExternalReaders(file)
+          analyzeSlow(file)
         }
       }
       // Imports that go through external readers may resolve differently now. (The readers
@@ -114,47 +108,20 @@ class DiagnosticsManager(project: Project) : Component(project) {
     }
   }
 
-  /**
-   * The diagnostics of external readers declared by [uri] that were found so far.
-   *
-   * These aren't part of [getDiagnostics] because finding them is slow.
-   */
-  fun getExternalReaderDiagnostics(uri: URI): List<PklDiagnostic> =
-    externalReaderDiagnostics[uri].orEmpty()
-
-  private fun clearExternalReaderDiagnostics(uri: URI) {
-    externalReaderAnalyses.remove(uri)
-    externalReaderDiagnostics.remove(uri)
+  fun getSlowDiagnostics(uri: URI): List<PklDiagnostic> = slowAnalyzers.flatMap {
+    it.getDiagnostics(uri)
   }
 
-  /**
-   * If [uri] is a synced `PklProject` file, checks the external readers that it declares in the
-   * background, and publishes the result once it's known.
-   */
-  private fun analyzeExternalReaders(uri: URI) {
-    val file = project.virtualFileManager.get(uri) as? FsFile ?: return
-    if (file.name != PklProjectManager.PKL_PROJECT_FILENAME) return
-    file.getModule().thenApply { module ->
-      // only projects that were synced know about the readers they declare
-      val context = file.pklProject
-      if (module == null || context == null) {
-        clearExternalReaderDiagnostics(uri)
-        return@thenApply
-      }
-      val analysis = CompletableFuture<Unit>()
-      externalReaderAnalyses[uri] = analysis
-      try {
-        val diagnostics = externalReaderAnalyzer.analyze(module, context)
-        // superseded by a newer analysis, or the file changed or was closed in the meantime
-        if (externalReaderAnalyses[uri] !== analysis) return@thenApply
-        externalReaderDiagnostics[uri] = diagnostics
-        doPublishDiagnostics(uri)
-      } catch (e: Exception) {
-        logger.warn("Failed to analyze external readers of $uri: ${e.stackTraceToString()}")
-      } finally {
-        analysis.complete(Unit)
-      }
-    }
+  private fun clearSlowDiagnostics(uri: URI) {
+    for (analyzer in slowAnalyzers) analyzer.clear(uri)
+  }
+
+  private fun analyzeSlow(uri: URI) {
+    for (analyzer in slowAnalyzers) analyzer.analyze(uri) { doPublishDiagnostics(uri) }
+  }
+
+  override fun dispose() {
+    for (analyzer in slowAnalyzers) analyzer.dispose()
   }
 
   private fun handlePackageEvent(event: PackageEvent) {
@@ -169,7 +136,7 @@ class DiagnosticsManager(project: Project) : Component(project) {
     val file = project.virtualFileManager.get(uri) ?: return
     file.getModule().thenApply { module ->
       if (module == null) return@thenApply
-      val diagnostics = getDiagnostics(module) + getExternalReaderDiagnostics(uri)
+      val diagnostics = getDiagnostics(module) + getSlowDiagnostics(uri)
       project.languageClient.publishDiagnostics(
         PublishDiagnosticsParams(uri.toString(), diagnostics.map { it.toMessage() })
       )

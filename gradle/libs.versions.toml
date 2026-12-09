@@ -14,6 +14,8 @@ ktfmt = "0.64"
 lsp4j = "1.0.0"
 nexusPublishPlugin = "2.0.0"
 pkl = "0.33.0"
+# Remove me once pkl has been bumped to 0.34.x
+pklMessaging = "0.34.0-SNAPSHOT"
 shadowPlugin = "9.6.1"
 spotless = "8.8.0"
 treeSitterRepo = "v0.26.8" # git tag name
@@ -58,6 +60,7 @@ kotlinxSerializationJson = { group = "org.jetbrains.kotlinx", name = "kotlinx-se
 lsp4j = { group = "org.eclipse.lsp4j", name = "org.eclipse.lsp4j", version.ref = "lsp4j" }
 pklFormatter = { group = "org.pkl-lang", name = "pkl-formatter", version.ref = "pkl" }
 pklStdlib = { group = "org.pkl-lang", name = "pkl-stdlib", version.ref = "pkl" }
+pklMessaging = { group = "org.pkl-lang", name = "pkl-messaging", version.ref = "pklMessaging" }
 
 # dependencies of pkl-messaging (delete me after pkl-messaging is published as its own artifact)
 errorProneAnnotations = { group = "com.google.errorprone", name = "error_prone_annotations", version.ref = "errorProne" }

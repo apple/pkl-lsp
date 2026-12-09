@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.*
 import kotlin.io.path.absolutePathString
@@ -40,7 +41,16 @@ plugins {
 
 val buildInfo = project.extensions.getByType<BuildInfo>()
 
-repositories { mavenCentral() }
+repositories {
+  mavenCentral()
+
+  // for pkl-messaging
+  // Remove me when Pkl is bumped to 0.34
+  maven {
+    name = "Maven Portal Snapshots"
+    url = URI("https://central.sonatype.com/repository/maven-snapshots/")
+  }
+}
 
 java {
   sourceCompatibility = JavaVersion.toVersion(buildInfo.jdkTargetVersion)
@@ -147,15 +157,12 @@ dependencies {
   implementation(libs.jspecify) // used by jtreesitter
   implementation(libs.jtreesitter)
   implementation(libs.pklFormatter)
+  implementation(libs.pklMessaging)
   implementation(libs.flexmarxJava)
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
   testImplementation(libs.assertJ)
   testImplementation(libs.junitJupiter)
   testImplementation(libs.junitEngine)
-
-  // dependencies of pkl-messaging (delete me after pkl-messaging is published as its own artifact)
-  implementation(libs.msgpack)
-  compileOnly(libs.errorProneAnnotations)
 
   pklStdlibFiles(libs.pklStdlib)
   // comes from the downloaded artifact in GitHub Actions

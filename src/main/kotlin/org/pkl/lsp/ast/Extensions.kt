@@ -139,6 +139,16 @@ fun PklNode.lastTerminalOfType(type: TokenType): Terminal? {
   return lastChildMatching { it is Terminal && it.type == type } as Terminal?
 }
 
+fun PklNode.descendants(): Sequence<PklNode> = sequence {
+  for (child in children) {
+    yield(child)
+    yieldAll(child.descendants())
+  }
+}
+
+inline fun <reified T : PklNode> PklNode.descendantsOfType(): List<T> =
+  descendants().filterIsInstance<T>().toList()
+
 val PklNode.isInStdlib
   get(): Boolean = this.containingFile is StdlibFile
 
