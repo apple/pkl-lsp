@@ -251,6 +251,16 @@ object Resolvers {
               // members of directly enclosing object aren't in scope of condition expression
               skipNextObjectBody = true
             }
+            is PklObjectSpread -> {
+              // members of directly enclosing object aren't in scope of spread expression
+              skipNextObjectBody = true
+            }
+            is PklObjectEntry -> {
+              // members of a directly enclosing object aren't in the scope of the key expression
+              if (parent.keyExpr == element) {
+                skipNextObjectBody = true
+              }
+            }
             is PklLetExpr -> {
               if (element == parent.bodyExpr) {
                 parent.parameter.let { typedId ->
@@ -621,13 +631,40 @@ object Resolvers {
   ): Pair<R, LookupMode> {
 
     var element: PklNode? = position
+    var skipNextObjectBody = false
 
     while (element != null) {
       when (element) {
+        is PklExpr -> {
+          when (val parent = element.parent) {
+            is PklForGenerator -> {
+              // members of directly enclosing object aren't in scope of iterable expression
+              skipNextObjectBody = true
+            }
+            is PklWhenGenerator -> {
+              // members of directly enclosing object aren't in scope of condition expression
+              skipNextObjectBody = true
+            }
+            is PklObjectSpread -> {
+              // members of directly enclosing object aren't in scope of spread expression
+              skipNextObjectBody = true
+            }
+            is PklObjectEntry -> {
+              // members of a directly enclosing object aren't in the scope of the key expression
+              if (parent.keyExpr == element) {
+                skipNextObjectBody = true
+              }
+            }
+          }
+        }
         is PklObjectBody -> {
-          for (member in element.methods) {
-            if (!visitor.visitIfNotNull(member.name, member, bindings, context))
-              return visitor.result to LookupMode.LEXICAL
+          if (skipNextObjectBody) {
+            skipNextObjectBody = false
+          } else {
+            for (member in element.methods) {
+              if (!visitor.visitIfNotNull(member.name, member, bindings, context))
+                return visitor.result to LookupMode.LEXICAL
+            }
           }
         }
         is PklClass -> {

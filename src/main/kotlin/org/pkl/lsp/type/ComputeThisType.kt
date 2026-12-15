@@ -55,7 +55,8 @@ fun PklNode.computeThisType(
         if (
           parent is PklWhenGenerator && element === parent.conditionExpr ||
             parent is PklForGenerator && element === parent.iterableExpr ||
-            parent is PklObjectEntry && element === parent.keyExpr
+            parent is PklObjectEntry && element === parent.keyExpr ||
+            parent is PklObjectSpread
         ) {
           skipNextObjectBody = true
         } else if (parent is PklMemberPredicate && element === parent.conditionExpr) {
