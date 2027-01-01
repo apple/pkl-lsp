@@ -13,7 +13,7 @@ kotlinx = "1.11.0"
 ktfmt = "0.64"
 lsp4j = "1.0.0"
 nexusPublishPlugin = "2.0.0"
-pkl = "0.33.0"
+pkl = "0.33.2"
 # Remove me once pkl has been bumped to 0.34.x
 pklMessaging = "0.34.0-SNAPSHOT"
 shadowPlugin = "9.6.1"
