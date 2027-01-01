@@ -1,6 +1,6 @@
 [versions]
 assertj = "3.27.7"
-clikt = "5.1.0"
+clikt = "5.2.1"
 classgraph = "4.8.184"
 flexmarx = "0.64.8"
 downloadTaskPlugin = "5.7.0"
