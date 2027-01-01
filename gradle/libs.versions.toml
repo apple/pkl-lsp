@@ -17,7 +17,7 @@ pkl = "0.33.0"
 # Remove me once pkl has been bumped to 0.34.x
 pklMessaging = "0.34.0-SNAPSHOT"
 shadowPlugin = "9.6.1"
-spotless = "8.8.0"
+spotless = "8.12.0"
 treeSitterRepo = "v0.26.8" # git tag name
 treeSitterPklRepo = "v0.22.0" # git tag name
 
