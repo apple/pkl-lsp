@@ -22,7 +22,7 @@ treeSitterRepo = "v0.26.8" # git tag name
 treeSitterPklRepo = "v0.22.0" # git tag name
 
 # dependencies of pkl-messaging (delete me after pkl-messaging is published as its own artifact)
-errorProne = "2.50.0"
+errorProne = "2.54.0"
 msgpack = "0.9.12"
 
 # Only need checksums for distributions that we might run builds on.
