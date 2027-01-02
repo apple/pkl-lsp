@@ -83,14 +83,16 @@ class PklLspServer(val verbose: Boolean) : LanguageServer {
   }
 
   override fun initialized(params: InitializedParams) {
-    if (clientCapabilities.standard.workspace.workspaceFolders == true) {
+    if (clientCapabilities.standard.workspace?.workspaceFolders == true) {
       val folderPaths = workspaceFolders?.map { Path.of(URI(it.uri)) }
       project.stdlib.initialize(folderPaths)
       project.pklProjectManager.initialize(folderPaths)
       project.settingsManager.initialize(folderPaths)
     }
     // listen for configuration changes
-    if (clientCapabilities.standard.workspace.didChangeConfiguration?.dynamicRegistration == true) {
+    if (
+      clientCapabilities.standard.workspace?.didChangeConfiguration?.dynamicRegistration == true
+    ) {
       client.registerCapability(
         RegistrationParams(
           listOf(
